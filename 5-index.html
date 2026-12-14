@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Our car</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:-apple-system,'Segoe UI',Roboto,sans-serif; }
+  body { background:#f7f5f2; min-height:100vh; display:flex; flex-direction:column; }
+  .appbar { padding:18px 18px 12px; display:flex; align-items:baseline; justify-content:space-between; }
+  .appbar h1 { font-size:22px; color:#1c1c1e; }
+  .appbar .sub { font-size:12.5px; color:#777; }
+  .mapwrap { position:relative; height:38vh; min-height:220px; background:#eef0e9; }
+  #map { position:absolute; inset:0; }
+  .pin-overlay { position:absolute; left:50%; top:50%; transform:translate(-50%,-100%); z-index:500; pointer-events:none;
+                 width:30px; height:30px; background:#2f7d4f; border-radius:50% 50% 50% 0; rotate:-45deg;
+                 border:3px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,.3); }
+  .hint { position:absolute; left:0; right:0; bottom:8px; text-align:center; font-size:11.5px; color:#666;
+          z-index:500; pointer-events:none; background:rgba(247,245,242,.85); padding:3px 0; }
+  .card { margin:14px 16px 0; background:#fff; border-radius:16px; box-shadow:0 1px 5px rgba(0,0,0,.08); padding:14px 16px; }
+  .addr-label { font-size:11px; text-transform:uppercase; letter-spacing:.6px; color:#999; }
+  .addr { font-size:17px; color:#1c1c1e; font-weight:bold; margin-top:3px; word-break:break-word; }
+  .meta { font-size:12.5px; color:#777; margin-top:3px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; border-radius:999px; padding:5px 11px; margin-top:9px; font-weight:bold; }
+  .pill .dot { width:8px; height:8px; border-radius:50%; }
+  .synced { background:#e6f3ea; color:#2f7d4f; } .synced .dot { background:#2f7d4f; }
+  .pending { background:#fdf3e0; color:#a06a00; } .pending .dot { background:#e8a100; }
+  .offline-note { font-size:11.5px; color:#a06a00; margin-top:7px; line-height:1.45; }
+  .secondary-card { background:#faf9f7; border:1px solid #eee; box-shadow:none; }
+  .actions { display:flex; gap:10px; padding:14px 16px 20px; margin-top:auto; }
+  .btn { flex:1; border:none; border-radius:14px; padding:14px 0; text-align:center; font-size:15px; font-weight:bold; cursor:pointer; }
+  .btn-primary { background:#2f7d4f; color:#fff; }
+  .btn-secondary { background:#f0efec; color:#1c1c1e; }
+  .btn:disabled { opacity:.5; }
+  .linkbtn { background:none; border:none; color:#2f7d4f; font-size:12.5px; font-weight:bold; padding:8px 8px 0 0; cursor:pointer; }
+  .hidden { display:none !important; }
+  .setup input { width:100%; border:1px solid #ddd; border-radius:10px; padding:10px; font-size:14px; margin-top:8px; }
+  .keybox { font-size:16px; font-weight:bold; letter-spacing:.4px; background:#f0efec; border-radius:10px; padding:10px; margin-top:8px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="appbar"><h1 id="title">Our car</h1><div class="sub">Shared car</div></div>
+<div class="mapwrap"><div id="map"></div><div class="pin-overlay"></div><div class="hint hidden" id="dragHint">Drag the map to place the pin exactly where the car is, then save.</div></div>
+
+<div class="card setup hidden" id="setupCard">
+  <div class="addr-label">One-time setup</div>
+  <div class="meta" id="setupText">Paste the sync address once. Then pair this phone.</div>
+  <input id="syncUrlInput" placeholder="Sync address (from the Apps Script deployment)">
+  <input id="keyInput" placeholder="Pairing key (5 words)">
+  <button class="btn btn-primary" style="margin-top:10px;" id="setupSave">Save setup</button>
+  <button class="linkbtn" id="genKey">No key yet? Generate a new pairing key on this phone</button>
+  <button class="linkbtn" id="showHash">Show the pairing hash (only if the sync setup asks for it)</button>
+  <div class="keybox hidden" id="keyBox"></div>
+  <div class="meta hidden" id="keyNote">Show this to the other person in person so they can pair their phone. It's never sent anywhere except to your own sync address.</div>
+</div>
+
+<div class="card" id="mainCard">
+  <div class="addr-label" id="mainLabel">Current spot</div>
+  <div class="addr" id="mainAddr">No spot saved yet</div>
+  <div class="meta" id="mainMeta"></div>
+  <div class="pill synced hidden" id="pillSynced"><span class="dot"></span>Latest shared spot</div>
+  <div class="pill pending hidden" id="pillPending"><span class="dot"></span>Saved on this phone — waiting for signal</div>
+  <div class="offline-note hidden" id="offlineNote">Saved as a GPS pin. It will be shared automatically once you're back online. The last shared spot stays below until then.</div>
+  <button class="linkbtn hidden" id="fixBtn">Fix the pin</button>
+</div>
+
+<div class="card secondary-card hidden" id="lastSharedCard">
+  <div class="addr-label">Last shared spot</div>
+  <div class="addr" style="font-size:14.5px;" id="lastSharedAddr"></div>
+  <div class="meta" id="lastSharedMeta"></div>
+</div>
+
+<div class="actions" id="homeActions">
+  <button class="btn btn-primary" id="saveBtn">Save new spot</button>
+  <button class="btn btn-secondary" id="dirBtn">Directions</button>
+</div>
+<div class="actions hidden" id="fixActions">
+  <button class="btn btn-secondary" id="cancelFixBtn">Cancel</button>
+  <button class="btn btn-primary" id="saveFixBtn">Save spot</button>
+</div>
+<div class="actions" style="padding-top:0;">
+  <button class="btn btn-secondary" id="copyBtn">Copy pin</button>
+  <button class="btn btn-secondary hidden" id="retryBtn">Retry now</button>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="sync.js"></script>
+<script>
+(function(){
+  var WORDS = ("amber apple aspen basil beacon birch breeze brook cedar cliff clover coast comet coral creek crystal dawn delta dunes ember fern flint forest frost garnet gale glen grove harbor hazel heron holly island ivory juniper kelp lagoon lark laurel lilac linden lotus lunar maple marble meadow mesa misty moss north oak ocean olive onyx opal orchid otter pebble pepper pine plume quartz quill rain raven reef ridge river robin rowan sage sand shadow shore sierra silver slate solar sparrow spring star stone storm summit thorn tide timber topaz trail tulip vale velvet violet vista walnut wave willow winter wren zephyr acorn alpine anchor arctic aspen aurora autumn bamboo basin bayou berry bison blossom boulder branch bronze canyon cascade chapel cirrus citadel cobalt compass copper crater cypress dagger dawn desert drift eagle echo elm ember estuary falcon feather field fjord flame flute foxglove garnet gate glacier golden granite harbor hawk heather horizon inlet jasmine juniper kayak kestrel lagoon lantern larch legend lilac lotus magnet magnolia mango mantle marlin meridian mesa mineral monarch morning mosaic mountain nectar needle north nutmeg oasis onyx orange orchard osprey otter oyster paddle panther paprika parcel pebble pelican pepper petal pioneer pirate pivot plaza pollen poppy prairie prism puma quartz quiver radar rapids redwood rhubarb ribbon river rocket saddle saffron sailor salmon scarlet shadow sherbet signal solar summit sunset tamarind temple thunder timber topaz torrent tundra twilight umber valley velvet vertex vista volcano voyage walnut wander willow winter wonder yellow yonder zephyr zinnia").split(/\s+/);
+  var params = new URLSearchParams(location.search);
+  var storage = window.localStorage;
+  var el = function(id){ return document.getElementById(id); };
+
+  var syncUrl = params.get('sync') || storage.getItem('syncUrl') || '';
+  if (params.get('sync')) storage.setItem('syncUrl', syncUrl);
+  var pairKey = storage.getItem('pairKey') || '';
+  var who = storage.getItem('deviceName') || '';
+  var client = null;
+
+  var state = { shared: null, pending: null, fixing: false };
+
+  // ---------- map (Leaflet + OpenStreetMap, free, no key) ----------
+  var map = L.map('map', {zoomControl: false, attributionControl: true});
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  map.setView([40.4168, -3.7038], 15);   // generic city-centre default; no personal locations in code
+
+  function shownSpot(){ return state.pending || state.shared; }
+  function centerOn(s, zoom){ if (s) map.setView([s.lat, s.lon], Math.max(map.getZoom(), zoom || 17)); }
+
+  // ---------- rendering ----------
+  function fmtCoords(s){ return 'GPS pin · ' + s.lat.toFixed(5) + ', ' + s.lon.toFixed(5); }
+  function fmtWhen(ts){ return new Date(ts*1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }
+  function mapsUrl(s){ return 'https://www.google.com/maps/dir/?api=1&destination=' + s.lat + ',' + s.lon; }
+  function render(){
+    var s = shownSpot();
+    el('mainAddr').textContent = s ? fmtCoords(s) : 'No spot saved yet';
+    el('mainMeta').textContent = s ? ((state.pending ? 'Saved' : 'Parked') + ' by ' + s.by + ' · ' + fmtWhen(s.ts)) : '';
+    el('mainLabel').textContent = state.pending ? 'Your new spot' : 'Current spot';
+    el('pillSynced').classList.toggle('hidden', !(s && !state.pending));
+    el('pillPending').classList.toggle('hidden', !state.pending);
+    el('offlineNote').classList.toggle('hidden', !state.pending);
+    el('retryBtn').classList.toggle('hidden', !state.pending);
+    var showLast = !!(state.pending && state.shared);
+    el('lastSharedCard').classList.toggle('hidden', !showLast);
+    if (showLast){
+      el('lastSharedAddr').textContent = fmtCoords(state.shared);
+      el('lastSharedMeta').textContent = 'Parked by ' + state.shared.by + ' · ' + fmtWhen(state.shared.ts);
+    }
+    el('fixBtn').classList.toggle('hidden', !s || state.fixing);
+    el('dirBtn').disabled = !s;
+    el('copyBtn').disabled = !s;
+    el('homeActions').classList.toggle('hidden', state.fixing);
+    el('fixActions').classList.toggle('hidden', !state.fixing);
+    el('dragHint').classList.toggle('hidden', !state.fixing);
+    el('title').textContent = state.fixing ? 'Fix the pin' : 'Our car';
+    el('setupCard').classList.toggle('hidden', !!client);
+    el('mainCard').classList.toggle('hidden', !client);
+    el('homeActions').classList.toggle('hidden', !client || state.fixing);
+    document.querySelectorAll('.actions')[2].classList.toggle('hidden', !client);
+    map.dragging[state.fixing || !client ? 'enable' : 'enable']();
+  }
+
+  // ---------- sync ----------
+  function makeClientIfReady(){
+    if (syncUrl && pairKey){
+      client = CarSync.makeClient({base: syncUrl, key: pairKey, storage: storage});
+      state.pending = client.getPending();
+    }
+  }
+  var retryTimer = null;
+  function attemptSync(){
+    if (!client || !state.pending) return;
+    client.flushPending().then(function(shared){
+      state.pending = null; state.shared = shared; centerOn(shared); render();
+    }).catch(function(){
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(attemptSync, 8000);
+      render();
+    });
+  }
+  window.addEventListener('online', attemptSync);
+  function refreshShared(){
+    if (!client) return;
+    client.getShared().then(function(s){
+      if (s){ state.shared = s; if (!state.pending) centerOn(s); }
+      render();
+    }).catch(function(){ render(); });   // offline: keep local state
+  }
+  function saveSpot(lat, lon){
+    var s = {id: 'spot-' + Date.now() + '-' + Math.random().toString(36).slice(2,8),
+             lat: lat, lon: lon, by: who, ts: Math.floor(Date.now()/1000)};
+    client.saveLocal(s);
+    state.pending = s;
+    centerOn(s);
+    render();
+    attemptSync();
+  }
+  function askWho(){
+    if (!who){
+      who = (prompt('Who is using this phone?', 'Me') || 'Me').slice(0,24);
+      storage.setItem('deviceName', who);
+    }
+  }
+
+  // ---------- setup / pairing ----------
+  el('genKey').addEventListener('click', function(){
+    var pick = [];
+    var rnd = new Uint32Array(5);
+    crypto.getRandomValues(rnd);
+    for (var i = 0; i < 5; i++) pick.push(WORDS[rnd[i] % WORDS.length]);
+    el('keyInput').value = pick.join(' ');
+    el('keyBox').textContent = pick.join(' ');
+    el('keyBox').classList.remove('hidden');
+    el('keyNote').classList.remove('hidden');
+  });
+  el('showHash').addEventListener('click', function(){
+    var k = el('keyInput').value.trim();
+    if (!k){ el('setupText').textContent = 'Enter or generate a key first.'; return; }
+    crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)).then(function(buf){
+      var hex = Array.prototype.map.call(new Uint8Array(buf), function(b){ return ('0'+b.toString(16)).slice(-2); }).join('');
+      el('keyBox').textContent = hex;
+      el('keyBox').classList.remove('hidden');
+      el('keyNote').textContent = 'This is only a hash, not the key. If the sync setup asks for it, paste it there. It is safe to copy.';
+      el('keyNote').classList.remove('hidden');
+    });
+  });
+  el('setupSave').addEventListener('click', function(){
+    var u = el('syncUrlInput').value.trim(), k = el('keyInput').value.trim();
+    if (!u || !k){ el('setupText').textContent = 'Both fields are needed.'; return; }
+    syncUrl = u; pairKey = k;
+    storage.setItem('syncUrl', u); storage.setItem('pairKey', k);
+    makeClientIfReady();
+    refreshShared();
+    render();
+  });
+
+  // ---------- actions ----------
+  el('saveBtn').addEventListener('click', function(){
+    askWho();
+    el('saveBtn').textContent = 'Locating…'; el('saveBtn').disabled = true;
+    function done(){ el('saveBtn').textContent = 'Save new spot'; el('saveBtn').disabled = false; }
+    function fallback(){
+      var t = prompt('No GPS fix. Enter latitude,longitude:');
+      if (t){ var p = t.split(','); var la = parseFloat(p[0]), lo = parseFloat(p[1]);
+        if (isFinite(la) && isFinite(lo)) saveSpot(la, lo); }
+      done();
+    }
+    if (!navigator.geolocation) return fallback();
+    var to = setTimeout(fallback, 6000);
+    navigator.geolocation.getCurrentPosition(function(pos){
+      clearTimeout(to);
+      saveSpot(pos.coords.latitude, pos.coords.longitude);
+      done();
+    }, function(){ clearTimeout(to); fallback(); }, {timeout: 5000});
+  });
+  el('dirBtn').addEventListener('click', function(){ var s = shownSpot(); if (s) location.href = mapsUrl(s); });
+  el('copyBtn').addEventListener('click', function(){
+    var s = shownSpot(); if (!s) return;
+    var text = 'Car is here: ' + s.lat.toFixed(6) + ', ' + s.lon.toFixed(6) + '\nhttps://www.google.com/maps/search/?api=1&query=' + s.lat + ',' + s.lon;
+    function ok(){ el('copyBtn').textContent = 'Copied'; setTimeout(function(){ el('copyBtn').textContent = 'Copy pin'; }, 1500); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, ok);
+    else { prompt('Copy this:', text); ok(); }
+  });
+  el('retryBtn').addEventListener('click', attemptSync);
+  el('fixBtn').addEventListener('click', function(){ var s = shownSpot(); state.fixing = true; centerOn(s, 18); render(); });
+  el('cancelFixBtn').addEventListener('click', function(){ state.fixing = false; render(); });
+  el('saveFixBtn').addEventListener('click', function(){
+    var c = map.getCenter();           // exact: pin sits at map centre, no pixel maths
+    state.fixing = false;
+    saveSpot(c.lat, c.lng);
+  });
+
+  // ---------- demo mode for previews (synthetic pins only) ----------
+  var demo = params.get('demo');
+  if (demo){
+    syncUrl = syncUrl || 'demo'; pairKey = pairKey || 'demo key words here';
+    client = CarSync.makeClient({base: syncUrl, key: pairKey, storage: storage});
+    var A = {id:'demo1', lat:40.4168, lon:-3.7038, by:'Partner', ts: Math.floor(Date.now()/1000) - 3900};
+    var B = {id:'demo2', lat:40.4176, lon:-3.7044, by:'Me', ts: Math.floor(Date.now()/1000) - 60};
+    if (demo === 'synced'){ state.shared = A; centerOn(A); }
+    if (demo === 'pending'){ state.shared = A; state.pending = B; centerOn(B); }
+    if (demo === 'fix'){ state.shared = A; state.fixing = true; centerOn(A, 18); }
+    render();
+  } else {
+    makeClientIfReady();
+    render();
+    refreshShared();
+  }
+})();
+</script>
+</body>
+</html>
