@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-esHKURDlowystnsRQKWBsQo9vtCV8e/9GetH5VgfATk=' 'sha256-vO54al9RbS5v+gsvJzwAHqZ3OYZS7XiWI9u7GHohLO4=' 'sha256-uw+79Ul3o6GFmPgWXlN7o4P6nnpHDc4gI5VyGFxHN94='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-esHKURDlowystnsRQKWBsQo9vtCV8e/9GetH5VgfATk=' 'sha256-vO54al9RbS5v+gsvJzwAHqZ3OYZS7XiWI9u7GHohLO4=' 'sha256-BJ6EQlmdBUT+oK3z4w/yu3RGS83JcuG4HoYSyuBSeVU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Our car</title>
@@ -879,6 +879,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   // ---------- map (Leaflet + OpenStreetMap, free, no key) ----------
   var map = L.map('map', {zoomControl: false, attributionControl: true});
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    referrerPolicy: 'strict-origin', // identify the app for OSM without sending the page path or query
     maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
   }).addTo(map);
   map.setView([40.4168, -3.7038], 15);   // generic city-centre default; no personal locations in code
